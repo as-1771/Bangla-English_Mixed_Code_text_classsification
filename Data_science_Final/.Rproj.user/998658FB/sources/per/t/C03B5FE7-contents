@@ -1,0 +1,1208 @@
+############################################################
+# PROJECT:
+# Bangla-English Code-Mixed Text Classification
+#
+# TASK:
+# Sentiment Classification
+#
+# Classes:
+# Positive, Neutral, Negative
+#
+# Text Representations:
+# 1. Bag of Words (BoW)
+# 2. TF-IDF
+#
+# Machine Learning Models:
+# 1. Naive Bayes
+# 2. Logistic Regression
+# 3. Support Vector Machine (SVM)
+#
+# FULL PIPELINE:
+# Dataset
+#   ↓
+# Data Collection / Loading
+#   ↓
+# Dataset Exploration
+#   ↓
+# Text Preprocessing
+#   ↓
+# Train-Test Split
+#   ↓
+# Feature Representation
+#   ├── Bag of Words (BoW)
+#   └── TF-IDF
+#   ↓
+# Classification
+#   ├── Naive Bayes
+#   ├── Logistic Regression
+#   └── SVM
+#   ↓
+# Evaluation
+#   ├── Accuracy
+#   ├── Precision
+#   ├── Recall
+#   └── F1-score
+#   ↓
+# Confusion Matrix
+#   ↓
+# BoW vs TF-IDF Comparison
+#   ↓
+# Result Interpretation
+############################################################
+
+
+############################################################
+# SECTION 1: INSTALL REQUIRED PACKAGES
+############################################################
+
+# Run these only once if packages are not installed.
+
+install.packages("tm")
+install.packages("caret")
+install.packages("e1071")
+install.packages("nnet")
+install.packages("ggplot2")
+install.packages("dplyr")
+
+
+############################################################
+# SECTION 2: LOAD REQUIRED LIBRARIES
+############################################################
+
+library(tm)
+library(caret)
+library(e1071)
+library(nnet)
+library(ggplot2)
+library(dplyr)
+
+
+############################################################
+# PIPELINE STEP 1:
+# DATA COLLECTION / DATASET LOADING
+############################################################
+
+# Change this path according to your dataset location.
+
+file_path <- "E:/Downloads/Data_science_Final/your_dataset.csv"
+
+# Load the CSV dataset.
+# stringsAsFactors = FALSE keeps text as normal character data.
+
+dataset <- read.csv(
+  file_path,
+  stringsAsFactors = FALSE,
+  encoding = "UTF-8"
+)
+
+
+############################################################
+# PIPELINE STEP 2:
+# DATASET EXPLORATION
+############################################################
+
+# View first 6 rows
+head(dataset)
+
+# View last 6 rows
+tail(dataset)
+
+# Number of rows and columns
+dim(dataset)
+
+# Column names
+colnames(dataset)
+
+# Structure of the dataset
+str(dataset)
+
+# Statistical summary
+summary(dataset)
+
+
+############################################################
+# CHECK REQUIRED COLUMNS
+############################################################
+
+# The dataset should contain:
+# text      -> message/text
+# sentiment -> Positive / Neutral / Negative
+
+dataset <- dataset %>%
+  select(text, sentiment)
+
+
+############################################################
+# CHECK MISSING VALUES
+############################################################
+
+# Count missing values in each column.
+
+colSums(is.na(dataset))
+
+
+############################################################
+# REMOVE MISSING VALUES
+############################################################
+
+# Remove rows where text or sentiment is missing.
+
+dataset <- dataset %>%
+  filter(!is.na(text)) %>%
+  filter(!is.na(sentiment))
+
+
+############################################################
+# REMOVE DUPLICATE TEXT
+############################################################
+
+# Duplicate messages can affect model evaluation.
+# Therefore, we keep only unique text messages.
+
+dataset <- dataset %>%
+  distinct(text, .keep_all = TRUE)
+
+
+############################################################
+# CHECK SENTIMENT CLASSES
+############################################################
+
+# Show available sentiment classes.
+
+unique(dataset$sentiment)
+
+# Count messages in each sentiment class.
+
+table(dataset$sentiment)
+
+
+############################################################
+# CONVERT SENTIMENT TO FACTOR
+############################################################
+
+# Factor is required for classification models.
+
+dataset$sentiment <- factor(
+  dataset$sentiment,
+  levels = c("negative", "neutral", "positive")
+)
+
+
+############################################################
+# DATASET EXPLORATION:
+# SENTIMENT DISTRIBUTION FIGURE
+############################################################
+
+sentiment_count <- as.data.frame(
+  table(dataset$sentiment)
+)
+
+colnames(sentiment_count) <- c(
+  "Sentiment",
+  "Count"
+)
+
+# This code creates the sentiment distribution figure.
+
+ggplot(
+  sentiment_count,
+  aes(x = Sentiment, y = Count)
+) +
+  geom_bar(
+    stat = "identity"
+  ) +
+  labs(
+    title = "Sentiment Distribution",
+    x = "Sentiment",
+    y = "Number of Messages"
+  ) +
+  theme_minimal()
+
+
+############################################################
+# PIPELINE STEP 3:
+# TEXT PREPROCESSING
+############################################################
+
+# The preprocessing steps are:
+#
+# 1. Convert English letters to lowercase
+# 2. Remove URLs
+# 3. Remove @mentions
+# 4. Remove hashtag symbol
+# 5. Remove numbers
+# 6. Remove punctuation
+# 7. Remove extra spaces
+# 8. Remove English stopwords
+#
+# We keep Bangla words because this is
+# Bangla-English code-mixed text.
+
+
+############################################################
+# CREATE TEXT CLEANING FUNCTION
+############################################################
+
+clean_text <- function(text) {
+  
+  # Make sure the input is treated as text.
+  text <- as.character(text)
+  
+  # Convert English letters to lowercase.
+  text <- tolower(text)
+  
+  # Remove URLs.
+  text <- gsub(
+    "http[^[:space:]]*",
+    " ",
+    text
+  )
+  
+  # Remove @mentions.
+  text <- gsub(
+    "@[A-Za-z0-9_]+",
+    " ",
+    text
+  )
+  
+  # Remove # symbol but keep the hashtag word.
+  text <- gsub(
+    "#",
+    " ",
+    text
+  )
+  
+  # Remove numbers.
+  text <- gsub(
+    "[0-9]+",
+    " ",
+    text
+  )
+  
+  # Remove punctuation.
+  text <- gsub(
+    "[[:punct:]]",
+    " ",
+    text
+  )
+  
+  # Replace multiple spaces with one space.
+  text <- gsub(
+    "\\s+",
+    " ",
+    text
+  )
+  
+  # Remove spaces from beginning and end.
+  text <- trimws(text)
+  
+  return(text)
+}
+
+
+############################################################
+# APPLY TEXT PREPROCESSING
+############################################################
+
+dataset$clean_text <- sapply(
+  dataset$text,
+  clean_text
+)
+
+
+############################################################
+# CREATE TEXT CORPUS
+############################################################
+
+# A corpus is a collection of text documents.
+
+text_corpus <- VCorpus(
+  VectorSource(dataset$clean_text)
+)
+
+
+############################################################
+# REMOVE ENGLISH STOPWORDS
+############################################################
+
+# Examples:
+# the, is, are, a, an, and, etc.
+#
+# We do not remove Bangla words.
+
+text_corpus <- tm_map(
+  text_corpus,
+  removeWords,
+  stopwords("english")
+)
+
+
+############################################################
+# REMOVE EXTRA WHITESPACE
+############################################################
+
+text_corpus <- tm_map(
+  text_corpus,
+  stripWhitespace
+)
+
+
+############################################################
+# CONVERT CORPUS BACK TO TEXT
+############################################################
+
+dataset$processed_text <- sapply(
+  text_corpus,
+  as.character
+)
+
+
+############################################################
+# REMOVE EMPTY TEXT
+############################################################
+
+# Some messages may become empty after preprocessing.
+
+dataset <- dataset %>%
+  filter(processed_text != "")
+
+
+############################################################
+# VIEW ORIGINAL VS PROCESSED TEXT
+############################################################
+
+head(
+  dataset[, c("text", "processed_text")]
+)
+
+
+############################################################
+# PIPELINE STEP 4:
+# TRAIN-TEST SPLIT
+############################################################
+
+# We use:
+# 80% -> Training data
+# 20% -> Testing data
+#
+# set.seed() makes the split reproducible.
+
+set.seed(123)
+
+train_index <- createDataPartition(
+  dataset$sentiment,
+  p = 0.80,
+  list = FALSE
+)
+
+
+############################################################
+# CREATE TRAINING AND TESTING DATA
+############################################################
+
+training_data <- dataset[train_index, ]
+
+testing_data <- dataset[-train_index, ]
+
+
+############################################################
+# CHECK TRAIN-TEST SIZE
+############################################################
+
+cat("Training samples:", nrow(training_data), "\n")
+cat("Testing samples :", nrow(testing_data), "\n")
+
+
+############################################################
+# CHECK CLASS DISTRIBUTION
+############################################################
+
+cat("\nTraining class distribution:\n")
+print(table(training_data$sentiment))
+
+cat("\nTesting class distribution:\n")
+print(table(testing_data$sentiment))
+
+
+############################################################
+# IMPORTANT:
+# FEATURE REPRESENTATION IS CREATED AFTER SPLITTING
+############################################################
+
+# This prevents information from the test dataset
+# from being used when learning the vocabulary.
+
+
+############################################################
+# PIPELINE STEP 5:
+# FEATURE REPRESENTATION
+#
+# METHOD 1:
+# BAG OF WORDS (BoW)
+############################################################
+
+
+############################################################
+# CREATE TRAINING CORPUS
+############################################################
+
+training_corpus <- VCorpus(
+  VectorSource(training_data$processed_text)
+)
+
+
+############################################################
+# CREATE TESTING CORPUS
+############################################################
+
+testing_corpus <- VCorpus(
+  VectorSource(testing_data$processed_text)
+)
+
+
+############################################################
+# CREATE BoW FOR TRAINING DATA
+############################################################
+
+# The vocabulary is learned only from training data.
+
+bow_training_dtm <- DocumentTermMatrix(
+  training_corpus
+)
+
+
+############################################################
+# CREATE BoW FOR TESTING DATA
+############################################################
+
+# IMPORTANT:
+# Test data uses the vocabulary learned from training data.
+
+bow_testing_dtm <- DocumentTermMatrix(
+  testing_corpus,
+  control = list(
+    dictionary = Terms(bow_training_dtm)
+  )
+)
+
+
+############################################################
+# CONVERT BoW TO DATA FRAME
+############################################################
+
+bow_training_matrix <- as.matrix(
+  bow_training_dtm
+)
+
+bow_testing_matrix <- as.matrix(
+  bow_testing_dtm
+)
+
+
+bow_training_data <- as.data.frame(
+  bow_training_matrix
+)
+
+bow_testing_data <- as.data.frame(
+  bow_testing_matrix
+)
+
+
+############################################################
+# ADD SENTIMENT LABEL
+############################################################
+
+bow_training_data$sentiment <- training_data$sentiment
+
+bow_testing_data$sentiment <- testing_data$sentiment
+
+
+############################################################
+# CHECK BoW DIMENSIONS
+############################################################
+
+cat("\nBoW Training dimensions:\n")
+print(dim(bow_training_data))
+
+cat("\nBoW Testing dimensions:\n")
+print(dim(bow_testing_data))
+
+
+############################################################
+# PIPELINE STEP 5:
+# FEATURE REPRESENTATION
+#
+# METHOD 2:
+# TF-IDF
+############################################################
+
+
+############################################################
+# CREATE TF-IDF FOR TRAINING DATA
+############################################################
+
+# TF-IDF weights are learned from training data only.
+
+tfidf_training_dtm <- DocumentTermMatrix(
+  training_corpus,
+  control = list(
+    weighting = weightTfIdf
+  )
+)
+
+
+############################################################
+# CREATE TF-IDF FOR TESTING DATA
+############################################################
+
+# Test data uses the training vocabulary.
+
+tfidf_testing_dtm <- DocumentTermMatrix(
+  testing_corpus,
+  control = list(
+    dictionary = Terms(tfidf_training_dtm)
+  )
+)
+
+
+############################################################
+# CONVERT TF-IDF TO DATA FRAME
+############################################################
+
+tfidf_training_matrix <- as.matrix(
+  tfidf_training_dtm
+)
+
+tfidf_testing_matrix <- as.matrix(
+  tfidf_testing_dtm
+)
+
+
+tfidf_training_data <- as.data.frame(
+  tfidf_training_matrix
+)
+
+tfidf_testing_data <- as.data.frame(
+  tfidf_testing_matrix
+)
+
+
+############################################################
+# ADD SENTIMENT LABEL
+############################################################
+
+tfidf_training_data$sentiment <- training_data$sentiment
+
+tfidf_testing_data$sentiment <- testing_data$sentiment
+
+
+############################################################
+# CHECK TF-IDF DIMENSIONS
+############################################################
+
+cat("\nTF-IDF Training dimensions:\n")
+print(dim(tfidf_training_data))
+
+cat("\nTF-IDF Testing dimensions:\n")
+print(dim(tfidf_testing_data))
+
+
+############################################################
+# PIPELINE STEP 6:
+# CLASSIFICATION
+#
+# MODEL 1:
+# BoW + NAIVE BAYES
+############################################################
+
+bow_nb_model <- naiveBayes(
+  sentiment ~ .,
+  data = bow_training_data
+)
+
+
+############################################################
+# PREDICTION
+############################################################
+
+bow_nb_prediction <- predict(
+  bow_nb_model,
+  bow_testing_data
+)
+
+
+############################################################
+# PIPELINE STEP 7:
+# EVALUATION
+#
+# BoW + Naive Bayes
+############################################################
+
+bow_nb_evaluation <- confusionMatrix(
+  bow_nb_prediction,
+  bow_testing_data$sentiment
+)
+
+print(bow_nb_evaluation)
+
+
+############################################################
+# MODEL 2:
+# BoW + LOGISTIC REGRESSION
+############################################################
+
+set.seed(123)
+
+bow_logistic_model <- train(
+  sentiment ~ .,
+  data = bow_training_data,
+  method = "multinom",
+  trace = FALSE
+)
+
+
+############################################################
+# PREDICTION
+############################################################
+
+bow_logistic_prediction <- predict(
+  bow_logistic_model,
+  bow_testing_data
+)
+
+
+############################################################
+# EVALUATION
+############################################################
+
+bow_logistic_evaluation <- confusionMatrix(
+  bow_logistic_prediction,
+  bow_testing_data$sentiment
+)
+
+print(bow_logistic_evaluation)
+
+
+############################################################
+# MODEL 3:
+# BoW + SUPPORT VECTOR MACHINE
+############################################################
+
+set.seed(123)
+
+bow_svm_model <- svm(
+  sentiment ~ .,
+  data = bow_training_data,
+  kernel = "linear"
+)
+
+
+############################################################
+# PREDICTION
+############################################################
+
+bow_svm_prediction <- predict(
+  bow_svm_model,
+  bow_testing_data
+)
+
+
+############################################################
+# EVALUATION
+############################################################
+
+bow_svm_evaluation <- confusionMatrix(
+  bow_svm_prediction,
+  bow_testing_data$sentiment
+)
+
+print(bow_svm_evaluation)
+
+
+############################################################
+# MODEL 4:
+# TF-IDF + NAIVE BAYES
+############################################################
+
+tfidf_nb_model <- naiveBayes(
+  sentiment ~ .,
+  data = tfidf_training_data
+)
+
+
+############################################################
+# PREDICTION
+############################################################
+
+tfidf_nb_prediction <- predict(
+  tfidf_nb_model,
+  tfidf_testing_data
+)
+
+
+############################################################
+# EVALUATION
+############################################################
+
+tfidf_nb_evaluation <- confusionMatrix(
+  tfidf_nb_prediction,
+  tfidf_testing_data$sentiment
+)
+
+print(tfidf_nb_evaluation)
+
+
+############################################################
+# MODEL 5:
+# TF-IDF + LOGISTIC REGRESSION
+############################################################
+
+set.seed(123)
+
+tfidf_logistic_model <- train(
+  sentiment ~ .,
+  data = tfidf_training_data,
+  method = "multinom",
+  trace = FALSE
+)
+
+
+############################################################
+# PREDICTION
+############################################################
+
+tfidf_logistic_prediction <- predict(
+  tfidf_logistic_model,
+  tfidf_testing_data
+)
+
+
+############################################################
+# EVALUATION
+############################################################
+
+tfidf_logistic_evaluation <- confusionMatrix(
+  tfidf_logistic_prediction,
+  tfidf_testing_data$sentiment
+)
+
+print(tfidf_logistic_evaluation)
+
+
+############################################################
+# MODEL 6:
+# TF-IDF + SUPPORT VECTOR MACHINE
+############################################################
+
+set.seed(123)
+
+tfidf_svm_model <- svm(
+  sentiment ~ .,
+  data = tfidf_training_data,
+  kernel = "linear"
+)
+
+
+############################################################
+# PREDICTION
+############################################################
+
+tfidf_svm_prediction <- predict(
+  tfidf_svm_model,
+  tfidf_testing_data
+)
+
+
+############################################################
+# EVALUATION
+############################################################
+
+tfidf_svm_evaluation <- confusionMatrix(
+  tfidf_svm_prediction,
+  tfidf_testing_data$sentiment
+)
+
+
+print(tfidf_svm_evaluation)
+
+
+############################################################
+# PIPELINE STEP 7:
+# EXTRACT ACCURACY, PRECISION, RECALL AND F1-SCORE
+############################################################
+
+# This function extracts the important evaluation metrics
+# from caret's confusionMatrix object.
+
+get_metrics <- function(evaluation_result) {
+  
+  # Overall accuracy
+  accuracy <- as.numeric(
+    evaluation_result$overall["Accuracy"]
+  )
+  
+  # Macro Precision
+  precision <- mean(
+    evaluation_result$byClass[, "Pos Pred Value"],
+    na.rm = TRUE
+  )
+  
+  # Macro Recall
+  recall <- mean(
+    evaluation_result$byClass[, "Sensitivity"],
+    na.rm = TRUE
+  )
+  
+  # Macro F1-score
+  class_precision <- evaluation_result$byClass[, "Pos Pred Value"]
+  class_recall <- evaluation_result$byClass[, "Sensitivity"]
+  
+  class_f1 <- 2 * (
+    class_precision * class_recall
+  ) / (
+    class_precision + class_recall
+  )
+  
+  f1_score <- mean(
+    class_f1,
+    na.rm = TRUE
+  )
+  
+  return(
+    c(
+      Accuracy = accuracy,
+      Precision = precision,
+      Recall = recall,
+      F1 = f1_score
+    )
+  )
+}
+
+
+############################################################
+# GET METRICS FOR ALL 6 MODELS
+############################################################
+
+bow_nb_metrics <- get_metrics(
+  bow_nb_evaluation
+)
+
+bow_logistic_metrics <- get_metrics(
+  bow_logistic_evaluation
+)
+
+bow_svm_metrics <- get_metrics(
+  bow_svm_evaluation
+)
+
+tfidf_nb_metrics <- get_metrics(
+  tfidf_nb_evaluation
+)
+
+tfidf_logistic_metrics <- get_metrics(
+  tfidf_logistic_evaluation
+)
+
+tfidf_svm_metrics <- get_metrics(
+  tfidf_svm_evaluation
+)
+
+
+############################################################
+# PIPELINE STEP 8:
+# BOw vs TF-IDF MODEL COMPARISON
+############################################################
+
+model_results <- data.frame(
+  
+  Representation = c(
+    "BoW",
+    "BoW",
+    "BoW",
+    "TF-IDF",
+    "TF-IDF",
+    "TF-IDF"
+  ),
+  
+  Model = c(
+    "Naive Bayes",
+    "Logistic Regression",
+    "SVM",
+    "Naive Bayes",
+    "Logistic Regression",
+    "SVM"
+  ),
+  
+  Accuracy = c(
+    bow_nb_metrics["Accuracy"],
+    bow_logistic_metrics["Accuracy"],
+    bow_svm_metrics["Accuracy"],
+    tfidf_nb_metrics["Accuracy"],
+    tfidf_logistic_metrics["Accuracy"],
+    tfidf_svm_metrics["Accuracy"]
+  ),
+  
+  Precision = c(
+    bow_nb_metrics["Precision"],
+    bow_logistic_metrics["Precision"],
+    bow_svm_metrics["Precision"],
+    tfidf_nb_metrics["Precision"],
+    tfidf_logistic_metrics["Precision"],
+    tfidf_svm_metrics["Precision"]
+  ),
+  
+  Recall = c(
+    bow_nb_metrics["Recall"],
+    bow_logistic_metrics["Recall"],
+    bow_svm_metrics["Recall"],
+    tfidf_nb_metrics["Recall"],
+    tfidf_logistic_metrics["Recall"],
+    tfidf_svm_metrics["Recall"]
+  ),
+  
+  F1 = c(
+    bow_nb_metrics["F1"],
+    bow_logistic_metrics["F1"],
+    bow_svm_metrics["F1"],
+    tfidf_nb_metrics["F1"],
+    tfidf_logistic_metrics["F1"],
+    tfidf_svm_metrics["F1"]
+  )
+)
+
+
+############################################################
+# DISPLAY FINAL RESULTS
+############################################################
+
+print(model_results)
+
+
+############################################################
+# SORT MODELS BY F1-SCORE
+############################################################
+
+model_results <- model_results %>%
+  arrange(desc(F1))
+
+
+print(model_results)
+
+
+############################################################
+# PIPELINE STEP 9:
+# MODEL COMPARISON FIGURE
+############################################################
+
+# Convert Accuracy into percentage for easier reading.
+
+model_results$Accuracy_Percent <-
+  model_results$Accuracy * 100
+
+
+# This code creates the main model comparison figure
+# for your research paper.
+
+ggplot(
+  model_results,
+  aes(
+    x = Model,
+    y = Accuracy_Percent,
+    fill = Representation
+  )
+) +
+  geom_bar(
+    stat = "identity",
+    position = "dodge"
+  ) +
+  labs(
+    title = "BoW vs TF-IDF Model Comparison",
+    x = "Machine Learning Model",
+    y = "Accuracy (%)"
+  ) +
+  theme_minimal()
+
+
+############################################################
+# PIPELINE STEP 10:
+# FIND THE BEST MODEL
+############################################################
+
+# We select the model with the highest F1-score.
+
+best_model <- model_results[1, ]
+
+cat("\n========================================\n")
+cat("BEST MODEL\n")
+cat("========================================\n")
+
+print(best_model)
+
+
+############################################################
+# PIPELINE STEP 11:
+# CONFUSION MATRIX
+############################################################
+
+# Select the confusion matrix of the best model.
+#
+# The code below checks which model is the best
+# and displays its confusion matrix.
+
+
+if (
+  best_model$Representation == "BoW" &&
+  best_model$Model == "Naive Bayes"
+) {
+  
+  best_confusion_matrix <- bow_nb_evaluation
+  
+} else if (
+  best_model$Representation == "BoW" &&
+  best_model$Model == "Logistic Regression"
+) {
+  
+  best_confusion_matrix <- bow_logistic_evaluation
+  
+} else if (
+  best_model$Representation == "BoW" &&
+  best_model$Model == "SVM"
+) {
+  
+  best_confusion_matrix <- bow_svm_evaluation
+  
+} else if (
+  best_model$Representation == "TF-IDF" &&
+  best_model$Model == "Naive Bayes"
+) {
+  
+  best_confusion_matrix <- tfidf_nb_evaluation
+  
+} else if (
+  best_model$Representation == "TF-IDF" &&
+  best_model$Model == "Logistic Regression"
+) {
+  
+  best_confusion_matrix <- tfidf_logistic_evaluation
+  
+} else {
+  
+  best_confusion_matrix <- tfidf_svm_evaluation
+}
+
+
+############################################################
+# DISPLAY BEST MODEL CONFUSION MATRIX
+############################################################
+
+print(best_confusion_matrix)
+
+
+############################################################
+# CLASS-WISE PRECISION, RECALL AND F1
+############################################################
+
+# Shows performance separately for:
+# Negative
+# Neutral
+# Positive
+
+print(best_confusion_matrix$byClass)
+
+
+############################################################
+# PIPELINE STEP 12:
+# RESULT INTERPRETATION
+############################################################
+
+cat("\n========================================\n")
+cat("RESULT INTERPRETATION\n")
+cat("========================================\n")
+
+cat(
+  "\nBest Representation:",
+  best_model$Representation
+)
+
+cat(
+  "\nBest Model:",
+  best_model$Model
+)
+
+cat(
+  "\nAccuracy:",
+  round(best_model$Accuracy * 100, 2),
+  "%"
+)
+
+cat(
+  "\nPrecision:",
+  round(best_model$Precision * 100, 2),
+  "%"
+)
+
+cat(
+  "\nRecall:",
+  round(best_model$Recall * 100, 2),
+  "%"
+)
+
+cat(
+  "\nF1-score:",
+  round(best_model$F1 * 100, 2),
+  "%"
+)
+
+
+############################################################
+# SAVE RESULTS
+############################################################
+
+# Save the final model comparison table.
+# This CSV can be used to create your paper's result table.
+
+write.csv(
+  model_results,
+  "model_comparison_results.csv",
+  row.names = FALSE
+)
+
+
+############################################################
+# SAVE PROCESSED DATASET
+############################################################
+
+write.csv(
+  dataset,
+  "processed_dataset.csv",
+  row.names = FALSE
+)
+
+
+############################################################
+# FINAL PROJECT OUTPUT
+############################################################
+
+cat("\n========================================\n")
+cat("PROJECT COMPLETED SUCCESSFULLY\n")
+cat("========================================\n")
+
+cat("\nThe following were completed:\n")
+
+cat("1. Dataset Loading\n")
+cat("2. Dataset Exploration\n")
+cat("3. Text Preprocessing\n")
+cat("4. Train-Test Split\n")
+cat("5. BoW Representation\n")
+cat("6. TF-IDF Representation\n")
+cat("7. Naive Bayes Classification\n")
+cat("8. Logistic Regression Classification\n")
+cat("9. SVM Classification\n")
+cat("10. Accuracy, Precision, Recall and F1-score\n")
+cat("11. Confusion Matrix\n")
+cat("12. BoW vs TF-IDF Comparison\n")
+cat("13. Best Model Selection\n")
+cat("14. Result Interpretation\n")
+
+cat("\nResults saved to:\n")
+cat("model_comparison_results.csv\n")
